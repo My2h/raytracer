@@ -1,5 +1,5 @@
-// Starter ray tracer: renders one sphere shaded by its surface normal over a
-// sky gradient, then shows it in a window. Pass a path to also save a PPM.
+// Opens a window that draws the image on the GPU with shaders/tracer.fs.
+// Pass a path to also save the CPU render (a normal-shaded sphere) as a PPM.
 
 #include <algorithm>
 #include <cmath>
@@ -69,9 +69,9 @@ Image render() {
 }
 
 int main(int argc, char* argv[]) {
-    const Image image = render();
-
+    // Optional: save the CPU render as a PPM.
     if (argc > 1) {
+        const Image image = render();
         if (!image.write_ppm(argv[1])) {
             std::cerr << "Could not write " << argv[1] << '\n';
             return 1;
@@ -83,7 +83,7 @@ int main(int argc, char* argv[]) {
     const auto shader_dir = std::filesystem::absolute(argv[0]).parent_path() / "shaders";
 
     try {
-        show_image(image, shader_dir);
+        run_viewer(800, 450, shader_dir);
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;
