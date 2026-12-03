@@ -15,20 +15,9 @@ void glfw_error_callback(int code, const char* description) {
     std::cerr << "GLFW error " << code << ": " << description << '\n';
 }
 
-// Fits the image inside the framebuffer without stretching (letterboxing).
-void set_letterboxed_viewport(int fb_width, int fb_height, double image_aspect) {
-    int w = fb_width;
-    int h = static_cast<int>(fb_width / image_aspect);
-    if (h > fb_height) {
-        h = fb_height;
-        w = static_cast<int>(fb_height * image_aspect);
-    }
-    glViewport((fb_width - w) / 2, (fb_height - h) / 2, w, h);
-}
-
 }  // namespace
 
-void show_image(const Image& image, const std::filesystem::path& shader_dir) {
+void run_viewer(int width, int height, const std::filesystem::path& shader_dir) {
     glfwSetErrorCallback(glfw_error_callback);
     if (!glfwInit()) throw std::runtime_error("Failed to initialize GLFW");
 
@@ -39,7 +28,7 @@ void show_image(const Image& image, const std::filesystem::path& shader_dir) {
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 #endif
 
-    GLFWwindow* window = glfwCreateWindow(image.width * 2, image.height * 2, "RayTracer", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(width, height, "RayTracer", nullptr, nullptr);
     if (!window) {
         glfwTerminate();
         throw std::runtime_error("Failed to create window (OpenGL 3.3 required)");
@@ -55,24 +44,12 @@ void show_image(const Image& image, const std::filesystem::path& shader_dir) {
 
     GLuint program = 0;
     try {
-        program = load_shader_program(shader_dir / "fullscreen.vert", shader_dir / "display.frag");
+        program = load_shader_program(shader_dir / "fullscreen.vs.vert", shader_dir / "tracer.fs");
     } catch (...) {
         glfwDestroyWindow(window);
         glfwTerminate();
         throw;
     }
-
-    // Upload the rendered image to a texture.
-    GLuint texture = 0;
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);  // RGB rows aren't always 4-byte aligned
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, image.width, image.height, 0,
-                 GL_RGB, GL_UNSIGNED_BYTE, image.pixels.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
     // The vertex shader builds the fullscreen triangle from gl_VertexID,
     // but core profile still requires a VAO to be bound.
@@ -80,9 +57,7 @@ void show_image(const Image& image, const std::filesystem::path& shader_dir) {
     glGenVertexArrays(1, &vao);
 
     glUseProgram(program);
-    glUniform1i(glGetUniformLocation(program, "renderedImage"), 0);
-
-    const double image_aspect = static_cast<double>(image.width) / image.height;
+    const GLint resolution_loc = glGetUniformLocation(program, "uResolution");
 
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
@@ -93,13 +68,11 @@ void show_image(const Image& image, const std::filesystem::path& shader_dir) {
         glfwGetFramebufferSize(window, &fb_width, &fb_height);
         if (fb_width == 0 || fb_height == 0) continue;  // minimized
 
+        // tracer.fs works in pixels (gl_FragCoord), so the image always
+        // fills the whole window at its current size.
         glViewport(0, 0, fb_width, fb_height);
-        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
+        glUniform2f(resolution_loc, static_cast<float>(fb_width), static_cast<float>(fb_height));
 
-        set_letterboxed_viewport(fb_width, fb_height, image_aspect);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, texture);
         glBindVertexArray(vao);
         glDrawArrays(GL_TRIANGLES, 0, 3);
 
@@ -107,7 +80,6 @@ void show_image(const Image& image, const std::filesystem::path& shader_dir) {
     }
 
     glDeleteVertexArrays(1, &vao);
-    glDeleteTextures(1, &texture);
     glDeleteProgram(program);
     glfwDestroyWindow(window);
     glfwTerminate();

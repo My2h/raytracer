@@ -2,9 +2,8 @@
 
 #include <filesystem>
 
-#include "image.h"
-
-// Opens a window showing the image and blocks until it is closed.
-// shader_dir must contain fullscreen.vert and display.frag.
+// Opens a window and ray traces every frame on the GPU with tracer.fs,
+// blocking until the window is closed.
+// shader_dir must contain fullscreen.vs.vert and tracer.fs.
 // Throws std::runtime_error if the window or OpenGL setup fails.
-void show_image(const Image& image, const std::filesystem::path& shader_dir);
+void run_viewer(int width, int height, const std::filesystem::path& shader_dir);
