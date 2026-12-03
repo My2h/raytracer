@@ -1,14 +1,16 @@
 // Starter ray tracer: renders one sphere shaded by its surface normal over a
-// sky gradient, and writes the image as a PPM file.
+// sky gradient, then shows it in a window. Pass a path to also save a PPM.
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
+#include <exception>
+#include <filesystem>
 #include <iostream>
-#include <string>
 
+#include "image.h"
 #include "ray.h"
 #include "vec3.h"
+#include "viewer.h"
 
 // Returns the nearest positive t where the ray hits the sphere, or -1 on a miss.
 double hit_sphere(const Point3& center, double radius, const Ray& r) {
@@ -34,14 +36,7 @@ Color ray_color(const Ray& r) {
     return (1.0 - blend) * Color{1.0, 1.0, 1.0} + blend * Color{0.5, 0.7, 1.0};
 }
 
-void write_color(std::ostream& out, const Color& c) {
-    auto to_byte = [](double v) { return static_cast<int>(255.999 * std::clamp(v, 0.0, 1.0)); };
-    out << to_byte(c.x) << ' ' << to_byte(c.y) << ' ' << to_byte(c.z) << '\n';
-}
-
-int main(int argc, char* argv[]) {
-    const std::string output_path = argc > 1 ? argv[1] : "image.ppm";
-
+Image render() {
     // Image
     constexpr double aspect_ratio = 16.0 / 9.0;
     constexpr int image_width = 400;
@@ -62,23 +57,36 @@ int main(int argc, char* argv[]) {
         camera_center - Vec3{0, 0, focal_length} - viewport_u / 2 - viewport_v / 2;
     constexpr Point3 pixel00_loc = viewport_upper_left + 0.5 * (pixel_delta_u + pixel_delta_v);
 
-    std::ofstream out(output_path);
-    if (!out) {
-        std::cerr << "Could not open " << output_path << " for writing\n";
-        return 1;
-    }
-
-    out << "P3\n" << image_width << ' ' << image_height << "\n255\n";
-
+    Image image(image_width, image_height);
     for (int j = 0; j < image_height; ++j) {
-        std::clog << "\rScanlines remaining: " << (image_height - j) << ' ' << std::flush;
         for (int i = 0; i < image_width; ++i) {
             const Point3 pixel_center = pixel00_loc + (i * pixel_delta_u) + (j * pixel_delta_v);
             const Ray r{camera_center, pixel_center - camera_center};
-            write_color(out, ray_color(r));
+            image.set(i, j, ray_color(r));
         }
     }
+    return image;
+}
 
-    std::clog << "\rDone. Wrote " << output_path << "            \n";
+int main(int argc, char* argv[]) {
+    const Image image = render();
+
+    if (argc > 1) {
+        if (!image.write_ppm(argv[1])) {
+            std::cerr << "Could not write " << argv[1] << '\n';
+            return 1;
+        }
+        std::clog << "Wrote " << argv[1] << '\n';
+    }
+
+    // Shaders are copied next to the executable by the build.
+    const auto shader_dir = std::filesystem::absolute(argv[0]).parent_path() / "shaders";
+
+    try {
+        show_image(image, shader_dir);
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
     return 0;
 }
