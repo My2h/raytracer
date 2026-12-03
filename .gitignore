@@ -1,0 +1,24 @@
+# Build output
+build/
+out/
+bin/
+x64/
+Debug/
+Release/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+CMakeSettings.json
+*.user
+
+# Compiled files
+*.obj
+*.o
+*.exe
+*.pdb
+*.ilk
+
+# Rendered images
+*.ppm
