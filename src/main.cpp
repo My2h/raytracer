@@ -9,9 +9,11 @@
 #include <iostream>
 
 #include "shader.h"
+#include <algorithm>
 
-const int IMAGE_WIDTH  = 256;
-const int IMAGE_HEIGHT = 256;
+const double ASPECT_RATIO = 16.0 / 9.0;
+const int IMAGE_WIDTH = 400;
+const int IMAGE_HEIGHT = std::max(1, int(IMAGE_WIDTH / ASPECT_RATIO));   // 400 / 1.7778 = 225
 
 int main(int, char* argv[])
 {
