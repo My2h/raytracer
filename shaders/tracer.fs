@@ -15,18 +15,19 @@ vec3 rayAt(Ray r, float t) {
 //   (d.d) t^2 - 2 d.(C-Q) t + (C-Q).(C-Q) - r^2 = 0
 // Chapter 5 only checked the discriminant (hit or miss).
 // Chapter 6 returns the nearest t, or -1.0 for a miss.
+// 6.2: with b = -2h the 2s and 4s cancel: t = (h - sqrt(h*h - a*c)) / a
 float hit_sphere(vec3 center, float radius, Ray r)
 {
     vec3  oc = center - r.origin;
-    float a  = dot(r.dir, r.dir);
-    float b  = -2.0 * dot(r.dir, oc);
-    float c  = dot(oc, oc) - radius * radius;
-    float discriminant = b * b - 4.0 * a * c;
+    float a  = dot(r.dir, r.dir);              // book: length_squared()
+    float h  = dot(r.dir, oc);                 // b = -2h
+    float c  = dot(oc, oc) - radius * radius;  // book: length_squared()
+    float discriminant = h * h - a * c;
 
     if (discriminant < 0.0) {
         return -1.0;
     } else {
-        return (-b - sqrt(discriminant)) / (2.0 * a);   // the smaller root: the near side
+        return (h - sqrt(discriminant)) / a;   // the smaller root: the near side
     }
 }
 
