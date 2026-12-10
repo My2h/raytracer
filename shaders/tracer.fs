@@ -14,9 +14,19 @@ vec3 rayAt(Ray r, float t) {
 // 6.3: everything we want to know about a hit (the book's hit_record)
 struct HitRecord {
     vec3  p;        // where the ray hit
-    vec3  normal;   // which way the surface faces there (unit length)
+    vec3  normal;   // which way the surface faces there (unit length, against the ray)
     float t;        // how far along the ray
+    bool  front_face;   // 6.4: true if the ray hit the outside of the surface
 };
+
+// 6.4: make the normal always point against the ray, and remember which side
+// was hit. outward_normal must be unit length. rec is inout, not out, because
+// rec.t and rec.p are already filled in and have to survive the call.
+void set_face_normal(inout HitRecord rec, Ray r, vec3 outward_normal)
+{
+    rec.front_face = dot(r.dir, outward_normal) < 0.0;
+    rec.normal     = rec.front_face ? outward_normal : -outward_normal;
+}
 
 // Where does the ray hit the sphere? Solve the quadratic
 //   (d.d) t^2 - 2 d.(C-Q) t + (C-Q).(C-Q) - r^2 = 0
@@ -47,7 +57,8 @@ bool hit_sphere(vec3 center, float radius, Ray r,
 
     rec.t = root;
     rec.p = rayAt(r, rec.t);
-    rec.normal = (rec.p - center) / radius;    // p is radius away from center, so this is unit length
+    vec3 outward_normal = (rec.p - center) / radius;   // p is radius away from center, so this is unit length
+    set_face_normal(rec, r, outward_normal);
     return true;
 }
 
