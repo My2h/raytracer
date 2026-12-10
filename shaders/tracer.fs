@@ -11,12 +11,20 @@ vec3 rayAt(Ray r, float t) {
     return r.origin + t * r.dir;     // P(t) = A + t b
 }
 
+// 6.3: everything we want to know about a hit (the book's hit_record)
+struct HitRecord {
+    vec3  p;        // where the ray hit
+    vec3  normal;   // which way the surface faces there (unit length)
+    float t;        // how far along the ray
+};
+
 // Where does the ray hit the sphere? Solve the quadratic
 //   (d.d) t^2 - 2 d.(C-Q) t + (C-Q).(C-Q) - r^2 = 0
-// Chapter 5 only checked the discriminant (hit or miss).
-// Chapter 6 returns the nearest t, or -1.0 for a miss.
-// 6.2: with b = -2h the 2s and 4s cancel: t = (h - sqrt(h*h - a*c)) / a
-float hit_sphere(vec3 center, float radius, Ray r)
+// 6.2: with b = -2h the 2s and 4s cancel: t = (h -+ sqrt(h*h - a*c)) / a
+// 6.3: true if there is a hit with tMin < t < tMax, with the details in rec.
+//      On a miss rec is undefined, so don't read it.
+bool hit_sphere(vec3 center, float radius, Ray r,
+                float tMin, float tMax, out HitRecord rec)
 {
     vec3  oc = center - r.origin;
     float a  = dot(r.dir, r.dir);              // book: length_squared()
@@ -24,19 +32,30 @@ float hit_sphere(vec3 center, float radius, Ray r)
     float c  = dot(oc, oc) - radius * radius;  // book: length_squared()
     float discriminant = h * h - a * c;
 
-    if (discriminant < 0.0) {
-        return -1.0;
-    } else {
-        return (h - sqrt(discriminant)) / a;   // the smaller root: the near side
+    if (discriminant < 0.0)
+        return false;                          // the ray misses the sphere
+
+    float sqrtd = sqrt(discriminant);
+
+    // Find the nearest root that lies in the acceptable range.
+    float root = (h - sqrtd) / a;              // near side
+    if (root <= tMin || tMax <= root) {
+        root = (h + sqrtd) / a;                // far side
+        if (root <= tMin || tMax <= root)
+            return false;
     }
+
+    rec.t = root;
+    rec.p = rayAt(r, rec.t);
+    rec.normal = (rec.p - center) / radius;    // p is radius away from center, so this is unit length
+    return true;
 }
 
 vec3 ray_color(Ray r)
 {
-    float t = hit_sphere(vec3(0.0, 0.0, -1.0), 0.5, r);
-    if (t > 0.0) {
-        vec3 N = normalize(rayAt(r, t) - vec3(0.0, 0.0, -1.0));   // unit normal: hit point minus center
-        return 0.5 * vec3(N.x + 1.0, N.y + 1.0, N.z + 1.0);       // map -1..1 to 0..1 for a color
+    HitRecord rec;
+    if (hit_sphere(vec3(0.0, 0.0, -1.0), 0.5, r, 0.0, 1e30, rec)) {
+        return 0.5 * (rec.normal + 1.0);       // map -1..1 to 0..1 for a color
     }
 
     vec3 unit_direction = normalize(r.dir);
