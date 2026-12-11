@@ -62,10 +62,38 @@ bool hit_sphere(vec3 center, float radius, Ray r,
     return true;
 }
 
+struct Sphere {
+    vec3  center;
+    float radius;
+};
+
+const Sphere world[2] = Sphere[2](
+    Sphere(vec3(0.0,    0.0, -1.0),   0.5),   // the ball
+    Sphere(vec3(0.0, -100.5, -1.0), 100.0)    // the ground
+);
+
+bool hit_world(Ray r, float tMin, float tMax, out HitRecord rec)
+{
+    HitRecord temp_rec;
+    bool  hit_anything   = false;
+    float closest_so_far = tMax;
+
+    for (int i = 0; i < world.length(); i++) {
+        if (hit_sphere(world[i].center, world[i].radius, r, tMin, closest_so_far, temp_rec)) {
+            hit_anything = true;
+            closest_so_far = temp_rec.t;
+            rec = temp_rec;
+        }
+    }
+
+    return hit_anything;
+}
+
+
 vec3 ray_color(Ray r)
 {
     HitRecord rec;
-    if (hit_sphere(vec3(0.0, 0.0, -1.0), 0.5, r, 0.0, 1e30, rec)) {
+    if (hit_world(r, 0.0, 1e30, rec)) {
         return 0.5 * (rec.normal + 1.0);       // map -1..1 to 0..1 for a color
     }
 

@@ -43,9 +43,12 @@ endif()
 
 # Copy shaders next to the executable so they load by relative path
 # ("shaders/display.frag") no matter where the program is started from.
-add_custom_command(TARGET raytracer POST_BUILD
+# A target rather than a POST_BUILD step: POST_BUILD only runs when the program
+# relinks, so editing just a shader would leave the old copy in place.
+add_custom_target(copy_shaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           ${CMAKE_SOURCE_DIR}/shaders
           $<TARGET_FILE_DIR:raytracer>/shaders
   COMMENT "Copying shaders"
 )
+add_dependencies(raytracer copy_shaders)
