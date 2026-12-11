@@ -1,6 +1,9 @@
 #version 330 core
 out vec4 FragColor;
-uniform vec2 uResolution;            // image width, height in pixels
+uniform vec2 uResolution; // image width, height in pixels
+
+const float infinity = 1e30;
+const float pi = 3.1415926535897932385;
 
 struct Ray {
     vec3 origin;
@@ -93,7 +96,7 @@ bool hit_world(Ray r, float tMin, float tMax, out HitRecord rec)
 vec3 ray_color(Ray r)
 {
     HitRecord rec;
-    if (hit_world(r, 0.0, 1e30, rec)) {
+    if (hit_world(r, 0.0, infinity, rec)) {
         return 0.5 * (rec.normal + 1.0);       // map -1..1 to 0..1 for a color
     }
 
