@@ -5,6 +5,15 @@ uniform vec2 uResolution; // image width, height in pixels
 const float infinity = 1e30;
 const float pi = 3.1415926535897932385;
 
+struct Interval {
+    float min;
+    float max;
+};
+
+bool surrounds(Interval i, float x) {
+    return i.min < x && x < i.max;
+}
+
 struct Ray {
     vec3 origin;
     vec3 dir;
@@ -37,7 +46,7 @@ void set_face_normal(inout HitRecord rec, Ray r, vec3 outward_normal)
 // 6.3: true if there is a hit with tMin < t < tMax, with the details in rec.
 //      On a miss rec is undefined, so don't read it.
 bool hit_sphere(vec3 center, float radius, Ray r,
-                float tMin, float tMax, out HitRecord rec)
+                Interval ray_t, out HitRecord rec)
 {
     vec3  oc = center - r.origin;
     float a  = dot(r.dir, r.dir);              // book: length_squared()
@@ -52,9 +61,9 @@ bool hit_sphere(vec3 center, float radius, Ray r,
 
     // Find the nearest root that lies in the acceptable range.
     float root = (h - sqrtd) / a;              // near side
-    if (root <= tMin || tMax <= root) {
+    if (!surrounds(ray_t, root)) {
         root = (h + sqrtd) / a;                // far side
-        if (root <= tMin || tMax <= root)
+        if (!surrounds(ray_t, root))
             return false;
     }
 
@@ -75,14 +84,14 @@ const Sphere world[2] = Sphere[2](
     Sphere(vec3(0.0, -100.5, -1.0), 100.0)    // the ground
 );
 
-bool hit_world(Ray r, float tMin, float tMax, out HitRecord rec)
+bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
 {
     HitRecord temp_rec;
     bool  hit_anything   = false;
-    float closest_so_far = tMax;
+    float closest_so_far = ray_t.max;
 
     for (int i = 0; i < world.length(); i++) {
-        if (hit_sphere(world[i].center, world[i].radius, r, tMin, closest_so_far, temp_rec)) {
+        if (hit_sphere(world[i].center, world[i].radius, r, Interval(ray_t.min, closest_so_far), temp_rec)) {
             hit_anything = true;
             closest_so_far = temp_rec.t;
             rec = temp_rec;
@@ -96,7 +105,7 @@ bool hit_world(Ray r, float tMin, float tMax, out HitRecord rec)
 vec3 ray_color(Ray r)
 {
     HitRecord rec;
-    if (hit_world(r, 0.0, infinity, rec)) {
+    if (hit_world(r, Interval(0.001, infinity), rec)) {
         return 0.5 * (rec.normal + 1.0);       // map -1..1 to 0..1 for a color
     }
 
