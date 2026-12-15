@@ -10,6 +10,36 @@ uniform vec3 uPixelDeltaV;   // one pixel up
 const float infinity = 1e30;
 const float pi = 3.1415926535897932385;
 
+// 8: antialiasing, several rays per pixel, averaged (the book's samples_per_pixel)
+const int SAMPLES_PER_PIXEL = 100;
+
+// 8: random numbers. GLSL has no rand(), so each pixel runs its own generator:
+// seeded from its coordinates in main(), then advanced by every random_float() call.
+uint rng_state;
+
+// PCG hash: scrambles the bits so neighbouring inputs give unrelated outputs.
+// uint (the u suffix) wraps around on overflow, which the mixing relies on.
+uint pcg_hash(uint v)
+{
+    uint state = v * 747796405u + 2891336453u;
+    uint word  = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+// the book's random_double(): a number in [0, 1)
+float random_float()
+{
+    rng_state = pcg_hash(rng_state);
+    return float(rng_state >> 8) / 16777216.0;   // top 24 bits: a float holds exactly 24, so never rounds up to 1.0
+}
+
+// A random point in the pixel's square, in pixel units: -0.5 .. +0.5 around its centre.
+// Two separate calls, so x and y are independent.
+vec2 sample_square()
+{
+    return vec2(random_float() - 0.5, random_float() - 0.5);
+}
+
 struct Interval {
     float min;
     float max;
@@ -121,10 +151,20 @@ vec3 ray_color(Ray r)
 
 void main()
 {
-    // pixel (i, j) -> a point on the viewport -> a ray from the eye through it
     vec2 ij = floor(gl_FragCoord.xy);
-    vec3 pixelCenter = uPixel00 + ij.x * uPixelDeltaU + ij.y * uPixelDeltaV;
+    rng_state = pcg_hash(uint(ij.x) + pcg_hash(uint(ij.y)));   // each pixel gets its own seed
 
-    Ray r = Ray(uCamCenter, pixelCenter - uCamCenter);
-    FragColor = vec4(ray_color(r), 1.0);
+    // still one fragment per pixel; the loop fires several rays through random
+    // points inside this pixel's square, and the pixel gets their average
+    vec3 color = vec3(0.0);
+    for (int k = 0; k < SAMPLES_PER_PIXEL; k++) {
+        vec2 offset = sample_square();
+        vec3 pixelSample = uPixel00 + (ij.x + offset.x) * uPixelDeltaU
+                                    + (ij.y + offset.y) * uPixelDeltaV;
+        Ray r = Ray(uCamCenter, pixelSample - uCamCenter);
+        color += ray_color(r);
+    }
+
+    // no clamp needed (the book's Interval::clamp): the framebuffer clamps to 0..1 itself
+    FragColor = vec4(color / float(SAMPLES_PER_PIXEL), 1.0);
 }
