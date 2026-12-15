@@ -10,10 +10,51 @@
 
 #include "shader.h"
 #include <algorithm>
+#include "vec3.h"
 
 const double ASPECT_RATIO = 16.0 / 9.0;
 const int IMAGE_WIDTH = 400;
 const int IMAGE_HEIGHT = std::max(1, int(IMAGE_WIDTH / ASPECT_RATIO));   // 400 / 1.7778 = 225
+
+// glUniform3f takes floats; Vec3 holds doubles
+void set_vec3(GLuint program, const char* name, const Vec3& v)
+{
+    glUniform3f(glGetUniformLocation(program, name), float(v.x), float(v.y), float(v.z));
+}
+
+struct Camera {
+    // computed once by initialize(), then sent to the shader
+    Point3 center;
+    Point3 pixel00_loc;
+    Vec3   pixel_delta_u;
+    Vec3   pixel_delta_v;
+
+    void initialize(int image_width, int image_height)
+    {
+        center = Point3(0, 0, 0);
+
+        double focal_length = 1.0;
+        double viewport_height = 2.0;
+        double viewport_width = viewport_height * (double(image_width) / image_height);
+
+        Vec3 viewport_u = Vec3(viewport_width, 0, 0);
+        Vec3 viewport_v = Vec3(0, viewport_height, 0);   // up: OpenGL row 0 is the bottom
+
+        pixel_delta_u = viewport_u / image_width;
+        pixel_delta_v = viewport_v / image_height;
+
+        Point3 lower_left = center - Vec3(0, 0, focal_length) - viewport_u / 2 - viewport_v / 2;
+        pixel00_loc = lower_left + 0.5 * (pixel_delta_u + pixel_delta_v);
+    }
+
+    void upload(GLuint program) const
+    {
+        set_vec3(program, "uCamCenter", center);
+        set_vec3(program, "uPixel00", pixel00_loc);
+        set_vec3(program, "uPixelDeltaU", pixel_delta_u);
+        set_vec3(program, "uPixelDeltaV", pixel_delta_v);
+    }
+};
 
 int main(int, char* argv[])
 {
@@ -42,13 +83,18 @@ int main(int, char* argv[])
         return -1;
     }
 
+    // Chapter 7: the camera's viewport math is the same for every pixel,
+    // so do it once here instead of in every shader run.
+    Camera cam;
+    cam.initialize(IMAGE_WIDTH, IMAGE_HEIGHT);
+
     unsigned int emptyVAO;
     glGenVertexArrays(1, &emptyVAO);   // core profile refuses to draw with no VAO bound
 
     while (!glfwWindowShouldClose(window))
     {
         glUseProgram(trace);
-        glUniform2f(glGetUniformLocation(trace, "uResolution"), (float)IMAGE_WIDTH, (float)IMAGE_HEIGHT);
+        cam.upload(trace);
         glBindVertexArray(emptyVAO);
         glDrawArrays(GL_TRIANGLES, 0, 3);   // 3 vertices -> 1 triangle -> every pixel
 

@@ -1,6 +1,11 @@
 #version 330 core
 out vec4 FragColor;
-uniform vec2 uResolution; // image width, height in pixels
+
+// 7: the camera, computed once in C++ by Camera::initialize()
+uniform vec3 uCamCenter;     // where the eye is
+uniform vec3 uPixel00;       // world position of pixel (0,0)'s centre (bottom-left)
+uniform vec3 uPixelDeltaU;   // one pixel to the right
+uniform vec3 uPixelDeltaV;   // one pixel up
 
 const float infinity = 1e30;
 const float pi = 3.1415926535897932385;
@@ -116,24 +121,10 @@ vec3 ray_color(Ray r)
 
 void main()
 {
-    // camera (book chapter 7 moves these to C++)
-    float focalLength    = 1.0;
-    float viewportHeight = 2.0;
-    float viewportWidth  = viewportHeight * (uResolution.x / uResolution.y);
-    vec3  cameraCenter   = vec3(0.0);
-
-    vec3 viewportU = vec3(viewportWidth, 0.0, 0.0);
-    vec3 viewportV = vec3(0.0, viewportHeight, 0.0);   // UP: OpenGL row 0 is the bottom
-
-    vec3 deltaU = viewportU / uResolution.x;
-    vec3 deltaV = viewportV / uResolution.y;
-
-    vec3 lowerLeft = cameraCenter - vec3(0.0, 0.0, focalLength) - viewportU / 2.0 - viewportV / 2.0;
-    vec3 pixel00   = lowerLeft + 0.5 * (deltaU + deltaV);
-
+    // pixel (i, j) -> a point on the viewport -> a ray from the eye through it
     vec2 ij = floor(gl_FragCoord.xy);
-    vec3 pixelCenter = pixel00 + ij.x * deltaU + ij.y * deltaV;
+    vec3 pixelCenter = uPixel00 + ij.x * uPixelDeltaU + ij.y * uPixelDeltaV;
 
-    Ray r = Ray(cameraCenter, pixelCenter - cameraCenter);
+    Ray r = Ray(uCamCenter, pixelCenter - uCamCenter);
     FragColor = vec4(ray_color(r), 1.0);
 }
