@@ -217,6 +217,12 @@ vec3 ray_color(Ray r, int depth)
     return vec3(0.0);
 }
 
+// 9.5: Apply gamma correction to the final color. The book's sqrt() is the same as raising to 1/gamma, with gamma = 2.0.
+vec3 gamma_correct(vec3 color)
+{
+    return sqrt(max(color, vec3(0.0)));   // clamp to 0..1 then sqrt each component
+}
+
 void main()
 {
     vec2 ij = floor(gl_FragCoord.xy);
@@ -234,5 +240,5 @@ void main()
     }
 
     // no clamp needed (the book's Interval::clamp): the framebuffer clamps to 0..1 itself
-    FragColor = vec4(color / float(SAMPLES_PER_PIXEL), 1.0);
+    FragColor = vec4(gamma_correct((color) / float(SAMPLES_PER_PIXEL)), 1.0);
 }
