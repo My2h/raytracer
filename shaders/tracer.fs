@@ -13,6 +13,9 @@ const float pi = 3.1415926535897932385;
 // 8: antialiasing, several rays per pixel, averaged (the book's samples_per_pixel)
 const int SAMPLES_PER_PIXEL = 100;
 
+// 9.2: the most times a ray may bounce (the book's max_depth)
+const int MAX_DEPTH = 50;
+
 // 8: random numbers. GLSL has no rand(), so each pixel runs its own generator:
 // seeded from its coordinates in main(), then advanced by every random_float() call.
 uint rng_state;
@@ -31,6 +34,53 @@ float random_float()
 {
     rng_state = pcg_hash(rng_state);
     return float(rng_state >> 8) / 16777216.0;   // top 24 bits: a float holds exactly 24, so never rounds up to 1.0
+}
+
+// 9.1: the book's random_double(min, max): a number in [min, max).
+// GLSL allows overloading by parameters, so it keeps the same name.
+float random_float(float min, float max)
+{
+    return min + (max - min) * random_float();
+}
+
+// 9.1: the book's static vec3::random() and vec3::random(min, max).
+// GLSL has no static member functions, so they become free functions.
+// Each component calls random_float() separately, so x, y and z are independent.
+vec3 random_vec3()
+{
+    return vec3(random_float(), random_float(), random_float());
+}
+
+vec3 random_vec3(float min, float max)
+{
+    return vec3(random_float(min, max), random_float(min, max), random_float(min, max));
+}
+
+// 9.1: a random direction, every direction equally likely.
+// Rejection method: pick a point in the cube -1..1, keep it only if it is
+// inside the unit sphere (otherwise the cube's corners would be over-represented),
+// then scale it out to length 1.
+// The book's 1e-160 guard would be 0 in a float (smallest is about 1e-38), so 1e-30.
+// It stops a point at the very centre from turning into a division by zero.
+vec3 random_unit_vector()
+{
+    while (true) {
+        vec3  p     = random_vec3(-1.0, 1.0);
+        float lensq = dot(p, p);                 // book: length_squared()
+        if (1e-30 < lensq && lensq <= 1.0)
+            return p / sqrt(lensq);
+    }
+}
+
+// 9.1: a random direction on the same side of the surface as normal.
+// If it points into the surface, flip it out.
+vec3 random_on_hemisphere(vec3 normal)
+{
+    vec3 on_unit_sphere = random_unit_vector();
+    if (dot(on_unit_sphere, normal) > 0.0)       // in the same hemisphere as the normal
+        return on_unit_sphere;
+    else
+        return -on_unit_sphere;
 }
 
 // A random point in the pixel's square, in pixel units: -0.5 .. +0.5 around its centre.
@@ -137,16 +187,34 @@ bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
 }
 
 
-vec3 ray_color(Ray r)
+// 9.1: the book's ray_color calls itself:
+//     return 0.5 * ray_color(ray(rec.p, direction), depth-1, world);
+// GLSL has no recursion, so it becomes a loop. This works because the
+// recursive call is the last thing that happens: each bounce only multiplies
+// the final answer by 0.5. So we keep a running product (attenuation) and
+// replace r with the bounced ray instead of calling ourselves.
+// 9.2: depth is the book's max_depth, which becomes the loop's limit.
+vec3 ray_color(Ray r, int depth)
 {
-    HitRecord rec;
-    if (hit_world(r, Interval(0.001, infinity), rec)) {
-        return 0.5 * (rec.normal + 1.0);       // map -1..1 to 0..1 for a color
+    vec3 attenuation = vec3(1.0);   // the product of every 0.5 so far
+
+    for (int bounce = 0; bounce < depth; bounce++) {
+        HitRecord rec;
+        if (hit_world(r, Interval(0.001, infinity), rec)) {
+            vec3 direction = random_on_hemisphere(rec.normal);
+            attenuation *= 0.5;                  // each bounce keeps half the light
+            r = Ray(rec.p, direction);           // the recursive call's new ray
+            continue;
+        }
+
+        // the ray escaped to the sky: this is where the book's recursion bottoms out
+        vec3 unit_direction = normalize(r.dir);
+        float a = 0.5 * (unit_direction.y + 1.0);        // y from -1..1 -> a from 0..1
+        return attenuation * mix(vec3(1.0), vec3(0.5, 0.7, 1.0), a);   // the book's (1-a)*white + a*blue
     }
 
-    vec3 unit_direction = normalize(r.dir);
-    float a = 0.5 * (unit_direction.y + 1.0);        // y from -1..1 -> a from 0..1
-    return mix(vec3(1.0), vec3(0.5, 0.7, 1.0), a);   // the book's (1-a)*white + a*blue
+    // 9.2: out of bounces (the book's if (depth <= 0)): no more light is gathered
+    return vec3(0.0);
 }
 
 void main()
@@ -162,7 +230,7 @@ void main()
         vec3 pixelSample = uPixel00 + (ij.x + offset.x) * uPixelDeltaU
                                     + (ij.y + offset.y) * uPixelDeltaV;
         Ray r = Ray(uCamCenter, pixelSample - uCamCenter);
-        color += ray_color(r);
+        color += ray_color(r, MAX_DEPTH);
     }
 
     // no clamp needed (the book's Interval::clamp): the framebuffer clamps to 0..1 itself
