@@ -201,7 +201,7 @@ vec3 ray_color(Ray r, int depth)
     for (int bounce = 0; bounce < depth; bounce++) {
         HitRecord rec;
         if (hit_world(r, Interval(0.001, infinity), rec)) {
-            vec3 direction = random_on_hemisphere(rec.normal);
+            vec3 direction = random_unit_vector() + rec.normal;
             attenuation *= 0.5;                  // each bounce keeps half the light
             r = Ray(rec.p, direction);           // the recursive call's new ray
             continue;
