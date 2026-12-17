@@ -83,6 +83,12 @@ vec3 random_on_hemisphere(vec3 normal)
         return -on_unit_sphere;
 }
 
+bool near_zero(vec3 v)
+{
+    const float s = 1e-8;
+    return all(lessThan(abs(v), vec3(s)));
+}
+
 // A random point in the pixel's square, in pixel units: -0.5 .. +0.5 around its centre.
 // Two separate calls, so x and y are independent.
 vec2 sample_square()
@@ -108,12 +114,22 @@ vec3 rayAt(Ray r, float t) {
     return r.origin + t * r.dir;     // P(t) = A + t b
 }
 
+// 10.1 Materials 
+const int LAMBERTIAN = 0;
+const int METAL      = 1;
+
+struct Material { 
+    int type;
+    vec3 albedo;
+};
+
 // 6.3: everything we want to know about a hit (the book's hit_record)
 struct HitRecord {
     vec3  p;        // where the ray hit
     vec3  normal;   // which way the surface faces there (unit length, against the ray)
     float t;        // how far along the ray
     bool  front_face;   // 6.4: true if the ray hit the outside of the surface
+    Material mat;       // 10.1: the material of the surface that was hit
 };
 
 // 6.4: make the normal always point against the ray, and remember which side
@@ -162,11 +178,12 @@ bool hit_sphere(vec3 center, float radius, Ray r,
 struct Sphere {
     vec3  center;
     float radius;
+    Material mat;
 };
 
 const Sphere world[2] = Sphere[2](
-    Sphere(vec3(0.0,    0.0, -1.0),   0.5),   // the ball
-    Sphere(vec3(0.0, -100.5, -1.0), 100.0)    // the ground
+    Sphere(vec3(0.0,    0.0, -1.0),   0.5, Material(LAMBERTIAN, vec3(0.8, 0.3, 0.3))),   // the ball
+    Sphere(vec3(0.0, -100.5, -1.0), 100.0, Material(METAL, vec3(0.8, 0.6, 0.2)))    // the ground
 );
 
 bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
@@ -180,12 +197,33 @@ bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
             hit_anything = true;
             closest_so_far = temp_rec.t;
             rec = temp_rec;
+            rec.mat = world[i].mat;   
         }
     }
 
     return hit_anything;
 }
 
+bool scatter(Ray r, HitRecord rec, out vec3 attenuation, out Ray scattered)
+{
+    if (rec.mat.type == LAMBERTIAN) {
+        vec3 direction = rec.normal + random_unit_vector();
+        if (near_zero(direction))
+            direction = rec.normal;
+        scattered = Ray(rec.p, direction);
+        attenuation = rec.mat.albedo;
+        return true;
+    }
+    else if (rec.mat.type == METAL) {
+        vec3 reflected = reflect(normalize(r.dir), rec.normal);
+        scattered = Ray(rec.p, reflected);
+        attenuation = rec.mat.albedo;
+        return dot(scattered.dir, rec.normal) > 0.0;
+    }
+    else {
+        return false;   // unknown material type
+    }
+}
 
 // 9.1: the book's ray_color calls itself:
 //     return 0.5 * ray_color(ray(rec.p, direction), depth-1, world);
@@ -201,10 +239,14 @@ vec3 ray_color(Ray r, int depth)
     for (int bounce = 0; bounce < depth; bounce++) {
         HitRecord rec;
         if (hit_world(r, Interval(0.001, infinity), rec)) {
-            vec3 direction = random_unit_vector() + rec.normal;
-            attenuation *= 0.5;                  // each bounce keeps half the light
-            r = Ray(rec.p, direction);           // the recursive call's new ray
-            continue;
+            vec3 att;
+            Ray  scattered;
+            if (scatter(r, rec, att, scattered)) {
+                attenuation *= att;      // the material's colour (was 0.5)
+                r = scattered;           // follow the bounced ray
+                continue;
+            }
+            return vec3(0.0);            // absorbed
         }
 
         // the ray escaped to the sky: this is where the book's recursion bottoms out
@@ -226,7 +268,7 @@ vec3 gamma_correct(vec3 color)
 void main()
 {
     vec2 ij = floor(gl_FragCoord.xy);
-    rng_state = pcg_hash(uint(ij.x) + pcg_hash(uint(ij.y)));   // each pixel gets its own seed
+    rng_state = pcg_hash(uint(ij.x) + pcg_hash(uint(ij.y)));   // each pixel gets its own seed_
 
     // still one fragment per pixel; the loop fires several rays through random
     // points inside this pixel's square, and the pixel gets their average
