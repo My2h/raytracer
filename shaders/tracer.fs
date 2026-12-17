@@ -117,11 +117,13 @@ vec3 rayAt(Ray r, float t) {
 // 10.1 Materials 
 const int LAMBERTIAN = 0;
 const int METAL      = 1;
+const int DIELECTRIC = 2;
 
 struct Material { 
     int type;
     vec3 albedo;
     float fuzz;   // 10.5: only used for METAL
+    float reflection_index;   // 11.2: only used for DIELECTRIC
 };
 
 // 6.3: everything we want to know about a hit (the book's hit_record)
@@ -184,10 +186,10 @@ struct Sphere {
 };
 
 const Sphere world[4] = Sphere[4](
-    Sphere(vec3(0.0,    0.0, -1.2),   0.5, Material(LAMBERTIAN, vec3(0.1, 0.2, 0.5), 0.0)),   // the centre ball
-    Sphere(vec3(0.0, -100.5, -1.0), 100.0, Material(LAMBERTIAN, vec3(0.8, 0.8, 0.0), 0.0)),    // the ground
-    Sphere(vec3(1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.6, 0.2), 1.0)),    // the right ball
-    Sphere(vec3(-1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.8, 0.8), 0.3))     // the left ball
+    Sphere(vec3(0.0,    0.0, -1.2),   0.5, Material(LAMBERTIAN, vec3(0.1, 0.2, 0.5), 0.0, 0.0)),   // the centre ball
+    Sphere(vec3(0.0, -100.5, -1.0), 100.0, Material(LAMBERTIAN, vec3(0.8, 0.8, 0.0), 0.0, 0.0)),    // the ground
+    Sphere(vec3(1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.6, 0.2), 1.0, 1.0)),    // the right ball
+    Sphere(vec3(-1.0, 0.0, -1.0), 0.5, Material(DIELECTRIC, vec3(1.0), 0.0, 1.50))     // the left ball
 );
 
 bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
@@ -225,6 +227,13 @@ bool scatter(Ray r, HitRecord rec, out vec3 attenuation, out Ray scattered)
         scattered = Ray(rec.p, reflected);
         attenuation = rec.mat.albedo;
         return dot(scattered.dir, rec.normal) > 0.0;
+    }
+    else if (rec.mat.type == DIELECTRIC) {
+        float refraction_ratio = rec.front_face ? (1.0 / rec.mat.reflection_index) : rec.mat.reflection_index;
+        vec3 direction = refract(normalize(r.dir), rec.normal, refraction_ratio);
+        scattered = Ray(rec.p, direction);
+        attenuation = vec3(1.0); // Dielectrics don't attenuate the color
+        return true;
     }
     else {
         return false;   // unknown material type
