@@ -121,6 +121,7 @@ const int METAL      = 1;
 struct Material { 
     int type;
     vec3 albedo;
+    float fuzz;   // 10.5: only used for METAL
 };
 
 // 6.3: everything we want to know about a hit (the book's hit_record)
@@ -164,8 +165,9 @@ bool hit_sphere(vec3 center, float radius, Ray r,
     float root = (h - sqrtd) / a;              // near side
     if (!surrounds(ray_t, root)) {
         root = (h + sqrtd) / a;                // far side
-        if (!surrounds(ray_t, root))
+        if (!surrounds(ray_t, root)) {
             return false;
+        }
     }
 
     rec.t = root;
@@ -182,10 +184,10 @@ struct Sphere {
 };
 
 const Sphere world[4] = Sphere[4](
-    Sphere(vec3(0.0,    0.0, -1.2),   0.5, Material(LAMBERTIAN, vec3(0.1, 0.2, 0.5))),   // the centre ball
-    Sphere(vec3(0.0, -100.5, -1.0), 100.0, Material(LAMBERTIAN, vec3(0.8, 0.8, 0.0))),    // the ground
-    Sphere(vec3(1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.6, 0.2))),    // the right ball
-    Sphere(vec3(-1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.8, 0.8)))     // the left ball
+    Sphere(vec3(0.0,    0.0, -1.2),   0.5, Material(LAMBERTIAN, vec3(0.1, 0.2, 0.5), 0.0)),   // the centre ball
+    Sphere(vec3(0.0, -100.5, -1.0), 100.0, Material(LAMBERTIAN, vec3(0.8, 0.8, 0.0), 0.0)),    // the ground
+    Sphere(vec3(1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.6, 0.2), 1.0)),    // the right ball
+    Sphere(vec3(-1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.8, 0.8), 0.3))     // the left ball
 );
 
 bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
@@ -217,7 +219,9 @@ bool scatter(Ray r, HitRecord rec, out vec3 attenuation, out Ray scattered)
         return true;
     }
     else if (rec.mat.type == METAL) {
+        float fuzz = clamp(rec.mat.fuzz, 0.0, 1.0);
         vec3 reflected = reflect(normalize(r.dir), rec.normal);
+        reflected = normalize(reflected) + fuzz * random_unit_vector();
         scattered = Ray(rec.p, reflected);
         attenuation = rec.mat.albedo;
         return dot(scattered.dir, rec.normal) > 0.0;
