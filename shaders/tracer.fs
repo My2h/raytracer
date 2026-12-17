@@ -189,7 +189,7 @@ const Sphere world[4] = Sphere[4](
     Sphere(vec3(0.0,    0.0, -1.2),   0.5, Material(LAMBERTIAN, vec3(0.1, 0.2, 0.5), 0.0, 0.0)),   // the centre ball
     Sphere(vec3(0.0, -100.5, -1.0), 100.0, Material(LAMBERTIAN, vec3(0.8, 0.8, 0.0), 0.0, 0.0)),    // the ground
     Sphere(vec3(1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.6, 0.2), 1.0, 1.0)),    // the right ball
-    Sphere(vec3(-1.0, 0.0, -1.0), 0.5, Material(DIELECTRIC, vec3(1.0), 0.0, 1.50))     // the left ball
+    Sphere(vec3(-1.0, 0.0, -1.0), 0.5, Material(DIELECTRIC, vec3(1.0), 0.0, 1.00 / 1.33))     // the left ball
 );
 
 bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
@@ -230,10 +230,21 @@ bool scatter(Ray r, HitRecord rec, out vec3 attenuation, out Ray scattered)
     }
     else if (rec.mat.type == DIELECTRIC) {
         float refraction_ratio = rec.front_face ? (1.0 / rec.mat.reflection_index) : rec.mat.reflection_index;
-        vec3 direction = refract(normalize(r.dir), rec.normal, refraction_ratio);
-        scattered = Ray(rec.p, direction);
-        attenuation = vec3(1.0); // Dielectrics don't attenuate the color
-        return true;
+        float cos_theta = min(dot(-normalize(r.dir), rec.normal), 1.0);
+        float sin_theta = sqrt(1.0 - cos_theta * cos_theta);
+        bool cannot_refract = refraction_ratio * sin_theta > 1.0;
+        if (cannot_refract) {
+            vec3 reflected = reflect(normalize(r.dir), rec.normal);
+            scattered = Ray(rec.p, reflected);
+            attenuation = vec3(1.0); // Dielectrics don't attenuate the color
+            return true;
+        }
+        else {
+            vec3 direction = refract(normalize(r.dir), rec.normal, refraction_ratio);
+            scattered = Ray(rec.p, direction);
+            attenuation = vec3(1.0); // Dielectrics don't attenuate the color
+            return true;
+        }
     }
     else {
         return false;   // unknown material type
