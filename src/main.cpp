@@ -13,8 +13,8 @@
 #include "vec3.h"
 
 const double ASPECT_RATIO = 16.0 / 9.0;
-const int IMAGE_WIDTH = 400;
-const int IMAGE_HEIGHT = std::max(1, int(IMAGE_WIDTH / ASPECT_RATIO));   // 400 / 1.7778 = 225
+const int IMAGE_WIDTH = 1920;
+const int IMAGE_HEIGHT = std::max(1, int(IMAGE_WIDTH / ASPECT_RATIO));   // 1920 / 1.7778 = 1080
 
 // glUniform3f takes floats; Vec3 holds doubles
 void set_vec3(GLuint program, const char* name, const Vec3& v)

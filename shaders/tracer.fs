@@ -210,6 +210,14 @@ bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
     return hit_anything;
 }
 
+float reflectance(float cosine, float ref_idx)
+{
+    // Use Schlick's approximation for reflectance.
+    float r0 = (1.0 - ref_idx) / (1.0 + ref_idx);
+    r0 = r0 * r0;
+    return r0 + (1.0 - r0) * pow((1.0 - cosine), 5.0);
+}
+
 bool scatter(Ray r, HitRecord rec, out vec3 attenuation, out Ray scattered)
 {
     if (rec.mat.type == LAMBERTIAN) {
@@ -233,7 +241,7 @@ bool scatter(Ray r, HitRecord rec, out vec3 attenuation, out Ray scattered)
         float cos_theta = min(dot(-normalize(r.dir), rec.normal), 1.0);
         float sin_theta = sqrt(1.0 - cos_theta * cos_theta);
         bool cannot_refract = refraction_ratio * sin_theta > 1.0;
-        if (cannot_refract) {
+        if (cannot_refract || reflectance(cos_theta, refraction_ratio) > random_float()) {
             vec3 reflected = reflect(normalize(r.dir), rec.normal);
             scattered = Ray(rec.p, reflected);
             attenuation = vec3(1.0); // Dielectrics don't attenuate the color
