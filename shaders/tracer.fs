@@ -185,11 +185,12 @@ struct Sphere {
     Material mat;
 };
 
-const Sphere world[4] = Sphere[4](
+const Sphere world[5] = Sphere[5](
     Sphere(vec3(0.0,    0.0, -1.2),   0.5, Material(LAMBERTIAN, vec3(0.1, 0.2, 0.5), 0.0, 0.0)),   // the centre ball
     Sphere(vec3(0.0, -100.5, -1.0), 100.0, Material(LAMBERTIAN, vec3(0.8, 0.8, 0.0), 0.0, 0.0)),    // the ground
     Sphere(vec3(1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.6, 0.2), 1.0, 1.0)),    // the right ball
-    Sphere(vec3(-1.0, 0.0, -1.0), 0.5, Material(DIELECTRIC, vec3(1.0), 0.0, 1.00 / 1.33))     // the left ball
+    Sphere(vec3(-1.0, 0.0, -1.0), 0.5, Material(DIELECTRIC, vec3(1.0), 0.0, 1.5)),     // the left ball
+    Sphere(vec3(-1.0, 0.0, -1.0), 0.4, Material(DIELECTRIC, vec3(1.0), 0.0, 1.0 / 1.5))    // the left hollow ball 
 );
 
 bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
