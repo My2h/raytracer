@@ -11,6 +11,7 @@
 #include "shader.h"
 #include <algorithm>
 #include "vec3.h"
+#include <numbers>
 
 const double ASPECT_RATIO = 16.0 / 9.0;
 const int IMAGE_WIDTH = 1920;
@@ -22,19 +23,25 @@ void set_vec3(GLuint program, const char* name, const Vec3& v)
     glUniform3f(glGetUniformLocation(program, name), float(v.x), float(v.y), float(v.z));
 }
 
+// Degrees to radians
+inline double degrees_to_radians(double degrees) { 
+    return degrees * std::numbers::pi / 180.0; 
+}
+
 struct Camera {
     // computed once by initialize(), then sent to the shader
     Point3 center;
     Point3 pixel00_loc;
     Vec3   pixel_delta_u;
     Vec3   pixel_delta_v;
+	double vfov = 90.0;   // vertical field of view, degrees
 
     void initialize(int image_width, int image_height)
     {
         center = Point3(0, 0, 0);
 
         double focal_length = 1.0;
-        double viewport_height = 2.0;
+		double viewport_height = 2.0 * focal_length * tan(degrees_to_radians(vfov) / 2.0);
         double viewport_width = viewport_height * (double(image_width) / image_height);
 
         Vec3 viewport_u = Vec3(viewport_width, 0, 0);
