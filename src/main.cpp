@@ -36,21 +36,32 @@ struct Camera {
     Vec3   pixel_delta_v;
 	double vfov = 90.0;   // vertical field of view, degrees
 
+    // 12.2: where the camera is, what it aims at, and which way is up for the world
+    Point3 lookfrom = Point3(0, 0, 0);
+    Point3 lookat   = Point3(0, 0, -1);
+    Vec3   vup      = Vec3(0, 1, 0);
+
     void initialize(int image_width, int image_height)
     {
-        center = Point3(0, 0, 0);
+        center = lookfrom;
 
-        double focal_length = 1.0;
+        // the viewport sits on the target point; vfov still sets how much is seen
+        double focal_length = (lookfrom - lookat).length();
 		double viewport_height = 2.0 * focal_length * tan(degrees_to_radians(vfov) / 2.0);
         double viewport_width = viewport_height * (double(image_width) / image_height);
 
-        Vec3 viewport_u = Vec3(viewport_width, 0, 0);
-        Vec3 viewport_v = Vec3(0, viewport_height, 0);   // up: OpenGL row 0 is the bottom
+        // 12.2: the camera's own axes, replacing the fixed x, y, z
+        Vec3 w = unit_vector(lookfrom - lookat);   // backwards, out of the camera's back
+        Vec3 u = unit_vector(cross(vup, w));       // right
+        Vec3 v = cross(w, u);                      // up (w and u are unit and at 90 degrees, so already unit)
+
+        Vec3 viewport_u = viewport_width * u;
+        Vec3 viewport_v = viewport_height * v;     // up: OpenGL row 0 is the bottom (the book uses -v)
 
         pixel_delta_u = viewport_u / image_width;
         pixel_delta_v = viewport_v / image_height;
 
-        Point3 lower_left = center - Vec3(0, 0, focal_length) - viewport_u / 2 - viewport_v / 2;
+        Point3 lower_left = center - focal_length * w - viewport_u / 2 - viewport_v / 2;
         pixel00_loc = lower_left + 0.5 * (pixel_delta_u + pixel_delta_v);
     }
 
@@ -93,6 +104,10 @@ int main(int, char* argv[])
     // Chapter 7: the camera's viewport math is the same for every pixel,
     // so do it once here instead of in every shader run.
     Camera cam;
+    cam.vfov     = 90;                   // the book then tries 20 to zoom in
+    cam.lookfrom = Point3(-2, 2, 1);     // up, left and behind the spheres
+    cam.lookat   = Point3(0, 0, -1);     // the middle sphere
+    cam.vup      = Vec3(0, 1, 0);
     cam.initialize(IMAGE_WIDTH, IMAGE_HEIGHT);
 
     unsigned int emptyVAO;

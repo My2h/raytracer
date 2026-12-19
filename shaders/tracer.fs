@@ -9,7 +9,6 @@ uniform vec3 uPixelDeltaV;   // one pixel up
 
 const float infinity = 1e30;
 const float pi = 3.1415926535897932385;
-const float R = cos(pi / 4.0);   // 12.1 touching spheres
 
 // 8: antialiasing, several rays per pixel, averaged (the book's samples_per_pixel)
 const int SAMPLES_PER_PIXEL = 100;
@@ -186,19 +185,14 @@ struct Sphere {
     Material mat;
 };
 
-const Sphere world[2] = Sphere[2](
-    Sphere(vec3(-R, 0, -1), R, Material(LAMBERTIAN, vec3(0, 0, 1), 0.0, 0.0)),   // left sphere
-    Sphere(vec3(R, 0, -1), R, Material(LAMBERTIAN, vec3(1, 0, 0), 0.0, 0.0))    // right sphere
-);
-
-/*
+// 12.2: back to the five-sphere scene, now seen from a movable camera
 const Sphere world[5] = Sphere[5](
     Sphere(vec3(0.0,    0.0, -1.2),   0.5, Material(LAMBERTIAN, vec3(0.1, 0.2, 0.5), 0.0, 0.0)),   // the centre ball
     Sphere(vec3(0.0, -100.5, -1.0), 100.0, Material(LAMBERTIAN, vec3(0.8, 0.8, 0.0), 0.0, 0.0)),    // the ground
     Sphere(vec3(1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.6, 0.2), 1.0, 1.0)),    // the right ball
     Sphere(vec3(-1.0, 0.0, -1.0), 0.5, Material(DIELECTRIC, vec3(1.0), 0.0, 1.5)),     // the left ball
-    Sphere(vec3(-1.0, 0.0, -1.0), 0.4, Material(DIELECTRIC, vec3(1.0), 0.0, 1.0 / 1.5))    // the left hollow ball 
-); */
+    Sphere(vec3(-1.0, 0.0, -1.0), 0.4, Material(DIELECTRIC, vec3(1.0), 0.0, 1.0 / 1.5))    // the left hollow ball
+);
 
 bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
 {
