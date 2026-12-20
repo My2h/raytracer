@@ -34,7 +34,11 @@ struct Camera {
     Point3 pixel00_loc;
     Vec3   pixel_delta_u;
     Vec3   pixel_delta_v;
+	Vec3  defocus_disk_u;
+	Vec3  defocus_disk_v;
 	double vfov = 90.0;   // vertical field of view, degrees
+	double defocus_angle = 0.0;   // 13: angle of lens to the focal plane
+	double focus_distance = 10.0;   // 13: distance from lens to focal plane
 
     // 12.2: where the camera is, what it aims at, and which way is up for the world
     Point3 lookfrom = Point3(0, 0, 0);
@@ -45,9 +49,8 @@ struct Camera {
     {
         center = lookfrom;
 
-        // the viewport sits on the target point; vfov still sets how much is seen
-        double focal_length = (lookfrom - lookat).length();
-		double viewport_height = 2.0 * focal_length * tan(degrees_to_radians(vfov) / 2.0);
+        // the viewport sits on the target point; vfov still sets how much is seen  
+		double viewport_height = 2.0 * focus_distance * tan(degrees_to_radians(vfov) / 2.0);
         double viewport_width = viewport_height * (double(image_width) / image_height);
 
         // 12.2: the camera's own axes, replacing the fixed x, y, z
@@ -61,8 +64,11 @@ struct Camera {
         pixel_delta_u = viewport_u / image_width;
         pixel_delta_v = viewport_v / image_height;
 
-        Point3 lower_left = center - focal_length * w - viewport_u / 2 - viewport_v / 2;
+        Point3 lower_left = center - focus_distance * w - viewport_u / 2 - viewport_v / 2;
         pixel00_loc = lower_left + 0.5 * (pixel_delta_u + pixel_delta_v);
+		double defocus_radius = focus_distance * tan(degrees_to_radians(defocus_angle) / 2.0);
+		defocus_disk_u = u * defocus_radius;
+		defocus_disk_v = v * defocus_radius;
     }
 
     void upload(GLuint program) const
@@ -71,6 +77,8 @@ struct Camera {
         set_vec3(program, "uPixel00", pixel00_loc);
         set_vec3(program, "uPixelDeltaU", pixel_delta_u);
         set_vec3(program, "uPixelDeltaV", pixel_delta_v);
+		set_vec3(program, "uDefocusDiskU", defocus_disk_u);
+		set_vec3(program, "uDefocusDiskV", defocus_disk_v);
     }
 };
 
@@ -104,10 +112,12 @@ int main(int, char* argv[])
     // Chapter 7: the camera's viewport math is the same for every pixel,
     // so do it once here instead of in every shader run.
     Camera cam;
-    cam.vfov     = 90;                   // the book then tries 20 to zoom in
+    cam.vfov     = 20;    // the book then tries 20 to zoom in
     cam.lookfrom = Point3(-2, 2, 1);     // up, left and behind the spheres
     cam.lookat   = Point3(0, 0, -1);     // the middle sphere
     cam.vup      = Vec3(0, 1, 0);
+    cam.defocus_angle = 10;   
+    cam.focus_distance = 3.4;
     cam.initialize(IMAGE_WIDTH, IMAGE_HEIGHT);
 
     unsigned int emptyVAO;

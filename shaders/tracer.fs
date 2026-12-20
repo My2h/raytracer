@@ -6,6 +6,8 @@ uniform vec3 uCamCenter;     // where the eye is
 uniform vec3 uPixel00;       // world position of pixel (0,0)'s centre (bottom-left)
 uniform vec3 uPixelDeltaU;   // one pixel to the right
 uniform vec3 uPixelDeltaV;   // one pixel up
+uniform vec3 uDefocusDiskU;   // 13: one pixel to the right on the defocus disk
+uniform vec3 uDefocusDiskV;   // 13: one pixel up on the defocus disk
 
 const float infinity = 1e30;
 const float pi = 3.1415926535897932385;
@@ -69,6 +71,15 @@ vec3 random_unit_vector()
         float lensq = dot(p, p);                 // book: length_squared()
         if (1e-30 < lensq && lensq <= 1.0)
             return p / sqrt(lensq);
+    }
+}
+
+vec2 random_in_unit_disk()
+{
+    while (true) {
+        vec2 p = vec2(random_float() * 2 - 1.0, random_float() * 2 - 1.0);
+        if (dot(p, p) < 1.0)
+            return p;
     }
 }
 
@@ -311,9 +322,11 @@ void main()
     vec3 color = vec3(0.0);
     for (int k = 0; k < SAMPLES_PER_PIXEL; k++) {
         vec2 offset = sample_square();
+        vec2 p = random_in_unit_disk();   // 13: a random point on the lens's defocus disk
+        vec3 origin = uCamCenter + p.x * uDefocusDiskU + p.y * uDefocusDiskV;
         vec3 pixelSample = uPixel00 + (ij.x + offset.x) * uPixelDeltaU
                                     + (ij.y + offset.y) * uPixelDeltaV;
-        Ray r = Ray(uCamCenter, pixelSample - uCamCenter);
+        Ray r = Ray(origin, pixelSample - origin);
         color += ray_color(r, MAX_DEPTH);
     }
 
