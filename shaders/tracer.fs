@@ -9,11 +9,18 @@ uniform vec3 uPixelDeltaV;   // one pixel up
 uniform vec3 uDefocusDiskU;   // 13: one pixel to the right on the defocus disk
 uniform vec3 uDefocusDiskV;   // 13: one pixel up on the defocus disk
 
+// Progressive rendering: each frame adds new samples to a running total kept in
+// a float texture. rgb = sum of linear colours so far, a = how many samples.
+uniform sampler2D uAccum;    // last frame's totals (read only: we write the other texture)
+uniform uint      uFrame;    // 0, 1, 2, ... so every frame gets fresh random numbers
+
 const float infinity = 1e30;
 const float pi = 3.1415926535897932385;
 
-// 8: antialiasing, several rays per pixel, averaged (the book's samples_per_pixel)
-const int SAMPLES_PER_PIXEL = 100;
+// 8: antialiasing, several rays per pixel, averaged (the book's samples_per_pixel).
+// Progressive: this is now per frame; the total keeps growing across frames.
+// Kept small so one frame stays far below Windows' ~2 s GPU timeout (TDR).
+const int SAMPLES_PER_FRAME = 1;
 
 // 9.2: the most times a ray may bounce (the book's max_depth)
 const int MAX_DEPTH = 50;
@@ -306,21 +313,18 @@ vec3 ray_color(Ray r, int depth)
     return vec3(0.0);
 }
 
-// 9.5: Apply gamma correction to the final color. The book's sqrt() is the same as raising to 1/gamma, with gamma = 2.0.
-vec3 gamma_correct(vec3 color)
-{
-    return sqrt(max(color, vec3(0.0)));   // clamp to 0..1 then sqrt each component
-}
+// 9.5: gamma correction now lives in display.fs, applied once after averaging
 
 void main()
 {
     vec2 ij = floor(gl_FragCoord.xy);
-    rng_state = pcg_hash(uint(ij.x) + pcg_hash(uint(ij.y)));   // each pixel gets its own seed_
+    // each pixel gets its own seed, and uFrame makes it different every frame
+    rng_state = pcg_hash(uint(ij.x) + pcg_hash(uint(ij.y) + pcg_hash(uFrame)));
 
-    // still one fragment per pixel; the loop fires several rays through random
-    // points inside this pixel's square, and the pixel gets their average
+    // still one fragment per pixel; the loop fires this frame's rays through random
+    // points inside this pixel's square and sums them
     vec3 color = vec3(0.0);
-    for (int k = 0; k < SAMPLES_PER_PIXEL; k++) {
+    for (int k = 0; k < SAMPLES_PER_FRAME; k++) {
         vec2 offset = sample_square();
         vec2 p = random_in_unit_disk();   // 13: a random point on the lens's defocus disk
         vec3 origin = uCamCenter + p.x * uDefocusDiskU + p.y * uDefocusDiskV;
@@ -330,6 +334,9 @@ void main()
         color += ray_color(r, MAX_DEPTH);
     }
 
-    // no clamp needed (the book's Interval::clamp): the framebuffer clamps to 0..1 itself
-    FragColor = vec4(gamma_correct((color) / float(SAMPLES_PER_PIXEL)), 1.0);
+    // Add this frame's samples to the running total. Stay linear: no gamma and no
+    // division here, display.fs does both once, after averaging. The texture is
+    // GL_RGBA32F, so totals above 1.0 are kept, not clamped.
+    vec4 previous = texelFetch(uAccum, ivec2(gl_FragCoord.xy), 0);
+    FragColor = previous + vec4(color, float(SAMPLES_PER_FRAME));
 }

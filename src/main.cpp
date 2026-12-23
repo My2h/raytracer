@@ -7,6 +7,7 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <string>
 
 #include "shader.h"
 #include <algorithm>
@@ -100,9 +101,11 @@ int main(int, char* argv[])
     // rather than from whatever folder the program was started in.
     const auto shader_dir = std::filesystem::absolute(argv[0]).parent_path() / "shaders";
 
-    GLuint trace = 0;
+    GLuint trace = 0;     // adds new samples into a float texture
+    GLuint display = 0;   // averages that texture, gamma-corrects, draws to the window
     try {
-        trace = load_shader_program(shader_dir / "fullscreen.vs.vert", shader_dir / "tracer.fs");
+        trace   = load_shader_program(shader_dir / "fullscreen.vs.vert", shader_dir / "tracer.fs");
+        display = load_shader_program(shader_dir / "fullscreen.vs.vert", shader_dir / "display.fs");
     } catch (const std::exception& e) {
         std::cout << e.what() << '\n';
         glfwTerminate();
@@ -123,18 +126,97 @@ int main(int, char* argv[])
     unsigned int emptyVAO;
     glGenVertexArrays(1, &emptyVAO);   // core profile refuses to draw with no VAO bound
 
-    while (!glfwWindowShouldClose(window))
-    {
-        glUseProgram(trace);
-        cam.upload(trace);
-        glBindVertexArray(emptyVAO);
-        glDrawArrays(GL_TRIANGLES, 0, 3);   // 3 vertices -> 1 triangle -> every pixel
+    // Progressive rendering: two float textures hold the running totals
+    // (rgb = sum of linear colours, a = sample count). Each frame reads one and
+    // writes the other, then they swap ("ping-pong"), because OpenGL can't read
+    // and write the same texture in one draw.
+    // GL_RGBA32F: totals go far above 1.0 and need fine precision; an 8-bit
+    // texture would clamp them to 1 (white) and round small updates away.
+    GLuint accumTex[2], accumFBO[2];
+    glGenTextures(2, accumTex);
+    glGenFramebuffers(2, accumFBO);
+    for (int i = 0; i < 2; i++) {
+        glBindTexture(GL_TEXTURE_2D, accumTex[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, IMAGE_WIDTH, IMAGE_HEIGHT, 0, GL_RGBA, GL_FLOAT, nullptr);
+        // no mipmaps, so the filter must not ask for them, or the texture counts as incomplete
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
-        glfwSwapBuffers(window);
-        glfwPollEvents();
+        // a framebuffer object makes draws go into this texture instead of the window
+        glBindFramebuffer(GL_FRAMEBUFFER, accumFBO[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, accumTex[i], 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            std::cout << "Accumulation framebuffer is incomplete\n";
+            glfwTerminate();
+            return -1;
+        }
     }
 
+    // start both totals at zero; call again whenever the camera moves (WASD later)
+    auto reset_accumulation = [&]() {
+        glClearColor(0, 0, 0, 0);
+        for (int i = 0; i < 2; i++) {
+            glBindFramebuffer(GL_FRAMEBUFFER, accumFBO[i]);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    };
+    reset_accumulation();
+
+    // Stop adding samples here: the image is clean long before, and float totals
+    // slowly lose precision after millions of samples. (The book's final render uses 500.)
+    const unsigned int TARGET_SAMPLES = 1000;
+
+    int readIdx = 0;          // texture holding the latest totals
+    unsigned int frame = 0;   // seeds the random numbers, so every frame differs
+
+    while (!glfwWindowShouldClose(window))
+    {
+        bool done = frame >= TARGET_SAMPLES;   // frame = samples so far (1 sample per pixel per frame)
+        glBindVertexArray(emptyVAO);
+        glActiveTexture(GL_TEXTURE0);
+
+        if (!done) {
+            // 1. trace: read totals from accumTex[read], write totals + new samples into accumTex[write]
+            int writeIdx = 1 - readIdx;
+            glBindFramebuffer(GL_FRAMEBUFFER, accumFBO[writeIdx]);
+            glViewport(0, 0, IMAGE_WIDTH, IMAGE_HEIGHT);
+            glUseProgram(trace);
+            cam.upload(trace);
+            glUniform1ui(glGetUniformLocation(trace, "uFrame"), frame);
+            glBindTexture(GL_TEXTURE_2D, accumTex[readIdx]);
+            glUniform1i(glGetUniformLocation(trace, "uAccum"), 0);   // 0 = texture unit 0
+            glDrawArrays(GL_TRIANGLES, 0, 3);   // 3 vertices -> 1 triangle -> every pixel
+
+            // this frame's output is next frame's input
+            readIdx = writeIdx;
+            frame++;
+
+            if (frame % 30 == 0 || frame == TARGET_SAMPLES) {   // show progress in the title bar
+                std::string title = "Ray Tracing in One Weekend - " + std::to_string(frame) + " samples";
+                glfwSetWindowTitle(window, title.c_str());
+            }
+        }
+
+        // 2. display: average the latest totals and show them in the window
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);   // 0 = the window
+        glViewport(0, 0, IMAGE_WIDTH, IMAGE_HEIGHT);
+        glUseProgram(display);
+        glBindTexture(GL_TEXTURE_2D, accumTex[readIdx]);
+        glUniform1i(glGetUniformLocation(display, "uAccum"), 0);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+
+        glfwSwapBuffers(window);
+        if (done)
+            glfwWaitEvents();   // finished: sleep until something happens (no busy GPU)for 
+        else
+            glfwPollEvents();   // still rendering: check input and keep going
+    }
+
+    glDeleteFramebuffers(2, accumFBO);
+    glDeleteTextures(2, accumTex);
     glDeleteVertexArrays(1, &emptyVAO);
+    glDeleteProgram(display);
     glDeleteProgram(trace);
     glfwTerminate();
 }
