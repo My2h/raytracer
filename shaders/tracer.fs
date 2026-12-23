@@ -137,10 +137,14 @@ const int LAMBERTIAN = 0;
 const int METAL      = 1;
 const int DIELECTRIC = 2;
 
-struct Material { 
-    int type;
-    vec3 albedo;
-    float fuzz;   // 10.5: only used for METAL
+// 14: albedo comes first so the struct packs tightly in the std140 Scene block:
+// a vec3 must start on a 16-byte boundary, and the int fills its spare 4 bytes.
+//   byte 0 albedo | 12 type | 16 fuzz | 20 reflection_index | 24..31 padding  = 32 bytes
+// GpuSphere in main.cpp must match this byte for byte.
+struct Material {
+    vec3  albedo;
+    int   type;
+    float fuzz;               // 10.5: only used for METAL
     float reflection_index;   // 11.2: only used for DIELECTRIC
 };
 
@@ -197,20 +201,22 @@ bool hit_sphere(vec3 center, float radius, Ray r,
     return true;
 }
 
+// std140 layout: byte 0 center | 12 radius (fills the vec3's spare 4 bytes) | 16 mat (32 bytes) = 48 bytes
 struct Sphere {
     vec3  center;
     float radius;
     Material mat;
 };
 
-// 12.2: back to the five-sphere scene, now seen from a movable camera
-const Sphere world[5] = Sphere[5](
-    Sphere(vec3(0.0,    0.0, -1.2),   0.5, Material(LAMBERTIAN, vec3(0.1, 0.2, 0.5), 0.0, 0.0)),   // the centre ball
-    Sphere(vec3(0.0, -100.5, -1.0), 100.0, Material(LAMBERTIAN, vec3(0.8, 0.8, 0.0), 0.0, 0.0)),    // the ground
-    Sphere(vec3(1.0, 0.0, -1.0), 0.5, Material(METAL, vec3(0.8, 0.6, 0.2), 1.0, 1.0)),    // the right ball
-    Sphere(vec3(-1.0, 0.0, -1.0), 0.5, Material(DIELECTRIC, vec3(1.0), 0.0, 1.5)),     // the left ball
-    Sphere(vec3(-1.0, 0.0, -1.0), 0.4, Material(DIELECTRIC, vec3(1.0), 0.0, 1.0 / 1.5))    // the left hollow ball
-);
+// 14: the final scene has ~488 random spheres, too many to type out by hand.
+// C++ builds them once at startup and uploads them into a uniform buffer (UBO),
+// which every pixel reads, so every pixel sees the same scene.
+// GLSL arrays need a fixed size, so reserve MAX_SPHERES slots and use uSphereCount of them.
+const int MAX_SPHERES = 500;   // must match MAX_SPHERES in main.cpp
+layout(std140) uniform Scene {
+    Sphere spheres[MAX_SPHERES];
+};
+uniform int uSphereCount;
 
 bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
 {
@@ -218,12 +224,12 @@ bool hit_world(Ray r, Interval ray_t, out HitRecord rec)
     bool  hit_anything   = false;
     float closest_so_far = ray_t.max;
 
-    for (int i = 0; i < world.length(); i++) {
-        if (hit_sphere(world[i].center, world[i].radius, r, Interval(ray_t.min, closest_so_far), temp_rec)) {
+    for (int i = 0; i < uSphereCount; i++) {
+        if (hit_sphere(spheres[i].center, spheres[i].radius, r, Interval(ray_t.min, closest_so_far), temp_rec)) {
             hit_anything = true;
             closest_so_far = temp_rec.t;
             rec = temp_rec;
-            rec.mat = world[i].mat;   
+            rec.mat = spheres[i].mat;
         }
     }
 

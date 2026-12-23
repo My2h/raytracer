@@ -13,6 +13,9 @@
 #include <algorithm>
 #include "vec3.h"
 #include <numbers>
+#include <cstddef>   // offsetof
+#include <random>
+#include <vector>
 
 const double ASPECT_RATIO = 16.0 / 9.0;
 const int IMAGE_WIDTH = 1920;
@@ -25,8 +28,112 @@ void set_vec3(GLuint program, const char* name, const Vec3& v)
 }
 
 // Degrees to radians
-inline double degrees_to_radians(double degrees) { 
-    return degrees * std::numbers::pi / 180.0; 
+inline double degrees_to_radians(double degrees) {
+    return degrees * std::numbers::pi / 180.0;
+}
+
+// 14: the book's random_double(), on the C++ side this time: the scene is built
+// once here, so every pixel sees the same spheres. Fixed seed, so every run
+// gives the same scene.
+inline double random_double()
+{
+    static std::mt19937 generator(42);
+    static std::uniform_real_distribution<double> distribution(0.0, 1.0);
+    return distribution(generator);
+}
+
+inline double random_double(double min, double max) { return min + (max - min) * random_double(); }
+
+// The book's static vec3::random() and vec3::random(min, max).
+// Three separate statements, because the order of evaluation inside one
+// Vec3(...) call is unspecified, and a fixed seed should give a fixed scene.
+inline Vec3 random_vec3()
+{
+    double x = random_double(); double y = random_double(); double z = random_double();
+    return Vec3(x, y, z);
+}
+
+inline Vec3 random_vec3(double min, double max)
+{
+    double x = random_double(min, max); double y = random_double(min, max); double z = random_double(min, max);
+    return Vec3(x, y, z);
+}
+
+// 14: one sphere exactly as the shader's std140 Scene block lays it out.
+// The GPU just reads raw bytes, so every field must sit at the same offset as in
+// tracer.fs: floats, not Vec3's doubles, and padding written out by hand.
+//   byte 0 center | 12 radius | 16 albedo | 28 type | 32 fuzz | 36 reflection_index | 40..47 padding
+struct GpuSphere {
+    float center[3];
+    float radius;
+    float albedo[3];          // Material starts here (a std140 struct starts on a multiple of 16)
+    int   type;
+    float fuzz;
+    float reflection_index;
+    float pad[2];             // std140 rounds Material up to 32 bytes
+};
+static_assert(sizeof(GpuSphere) == 48, "GpuSphere must match the std140 Sphere in tracer.fs");
+static_assert(offsetof(GpuSphere, radius) == 12, "radius must start at byte 12");
+static_assert(offsetof(GpuSphere, albedo) == 16, "albedo must start at byte 16");
+static_assert(offsetof(GpuSphere, type) == 28, "type must start at byte 28");
+static_assert(offsetof(GpuSphere, reflection_index) == 36, "reflection_index must start at byte 36");
+
+const int MAX_SPHERES = 500;   // must match MAX_SPHERES in tracer.fs
+
+// must match the constants in tracer.fs
+const int LAMBERTIAN = 0;
+const int METAL      = 1;
+const int DIELECTRIC = 2;
+
+void add_sphere(std::vector<GpuSphere>& spheres, Point3 center, double radius,
+                int type, Vec3 albedo, double fuzz = 0.0, double reflection_index = 0.0)
+{
+    GpuSphere s{};   // {} zeroes everything, padding included
+    s.center[0] = float(center.x); s.center[1] = float(center.y); s.center[2] = float(center.z);
+    s.radius    = float(radius);
+    s.albedo[0] = float(albedo.x); s.albedo[1] = float(albedo.y); s.albedo[2] = float(albedo.z);
+    s.type      = type;
+    s.fuzz      = float(fuzz);
+    s.reflection_index = float(reflection_index);
+    spheres.push_back(s);
+}
+
+// 14: the book's final scene: a big grey ground, a grid of small random balls,
+// and three big ones (glass, matte brown, mirror metal)
+std::vector<GpuSphere> build_final_scene()
+{
+    std::vector<GpuSphere> spheres;
+
+    add_sphere(spheres, Point3(0, -1000, 0), 1000, LAMBERTIAN, Vec3(0.5, 0.5, 0.5));   // ground
+
+    for (int a = -11; a < 11; a++) {
+        for (int b = -11; b < 11; b++) {
+            double choose_mat = random_double();
+            double offset_x = random_double();
+            double offset_z = random_double();
+            Point3 center(a + 0.9 * offset_x, 0.2, b + 0.9 * offset_z);
+
+            if ((center - Point3(4, 0.2, 0)).length() > 0.9) {   // keep clear of the big metal ball
+                if (choose_mat < 0.8) {
+                    Vec3 c1 = random_vec3();
+                    Vec3 c2 = random_vec3();
+                    add_sphere(spheres, center, 0.2, LAMBERTIAN, c1 * c2);                     // 80% matte
+                } else if (choose_mat < 0.95) {
+                    Vec3 albedo = random_vec3(0.5, 1);
+                    double fuzz = random_double(0, 0.5);
+                    add_sphere(spheres, center, 0.2, METAL, albedo, fuzz);                     // 15% metal
+                } else {
+                    add_sphere(spheres, center, 0.2, DIELECTRIC, Vec3(1, 1, 1), 0.0, 1.5);     // 5% glass
+                }
+            }
+        }
+    }
+
+    add_sphere(spheres, Point3(0, 1, 0),  1.0, DIELECTRIC, Vec3(1, 1, 1), 0.0, 1.5);
+    add_sphere(spheres, Point3(-4, 1, 0), 1.0, LAMBERTIAN, Vec3(0.4, 0.2, 0.1));
+    add_sphere(spheres, Point3(4, 1, 0),  1.0, METAL,      Vec3(0.7, 0.6, 0.5), 0.0);
+
+    return spheres;
 }
 
 struct Camera {
@@ -115,13 +222,58 @@ int main(int, char* argv[])
     // Chapter 7: the camera's viewport math is the same for every pixel,
     // so do it once here instead of in every shader run.
     Camera cam;
-    cam.vfov     = 20;    // the book then tries 20 to zoom in
-    cam.lookfrom = Point3(-2, 2, 1);     // up, left and behind the spheres
-    cam.lookat   = Point3(0, 0, -1);     // the middle sphere
+    // 14: the book's final render camera
+    cam.vfov     = 20;
+    cam.lookfrom = Point3(13, 2, 3);     // low and off to the side, looking across the field of balls
+    cam.lookat   = Point3(0, 0, 0);
     cam.vup      = Vec3(0, 1, 0);
-    cam.defocus_angle = 10;   
-    cam.focus_distance = 3.4;
+    cam.defocus_angle  = 0.6;
+    cam.focus_distance = 10.0;           // about the distance to the three big balls
     cam.initialize(IMAGE_WIDTH, IMAGE_HEIGHT);
+
+    // 14: build the scene once and upload it into a uniform buffer.
+    std::vector<GpuSphere> spheres = build_final_scene();
+    if (spheres.size() > MAX_SPHERES) {
+        std::cout << "Scene has " << spheres.size() << " spheres, more than MAX_SPHERES\n";
+        glfwTerminate();
+        return -1;
+    }
+    const int sphere_count = int(spheres.size());
+    std::cout << "Scene: " << sphere_count << " spheres\n";
+
+    // The buffer must be as big as the whole block the shader declares
+    // (MAX_SPHERES slots), even though only sphere_count are used.
+    spheres.resize(MAX_SPHERES);   // the extra slots are zeroed and never read
+
+    GLint max_block_size = 0;
+    glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE, &max_block_size);
+    if (sizeof(GpuSphere) * MAX_SPHERES > size_t(max_block_size)) {
+        std::cout << "Scene block is " << sizeof(GpuSphere) * MAX_SPHERES
+                  << " bytes, but this GPU allows " << max_block_size << "\n";
+        glfwTerminate();
+        return -1;
+    }
+
+    GLuint sceneUBO;
+    glGenBuffers(1, &sceneUBO);
+    glBindBuffer(GL_UNIFORM_BUFFER, sceneUBO);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(GpuSphere) * MAX_SPHERES, spheres.data(), GL_STATIC_DRAW);
+
+    // Binding points work like texture units: put the buffer in slot 0,
+    // then tell the shader's Scene block to read from slot 0.
+    const GLuint SCENE_BINDING = 0;
+    glBindBufferBase(GL_UNIFORM_BUFFER, SCENE_BINDING, sceneUBO);
+    GLuint scene_block = glGetUniformBlockIndex(trace, "Scene");
+    if (scene_block == GL_INVALID_INDEX) {
+        std::cout << "tracer.fs has no uniform block named Scene\n";
+        glfwTerminate();
+        return -1;
+    }
+    glUniformBlockBinding(trace, scene_block, SCENE_BINDING);
+
+    // Uniforms stay set inside a program, and the count never changes, so set it once.
+    glUseProgram(trace);
+    glUniform1i(glGetUniformLocation(trace, "uSphereCount"), sphere_count);
 
     unsigned int emptyVAO;
     glGenVertexArrays(1, &emptyVAO);   // core profile refuses to draw with no VAO bound
@@ -213,6 +365,7 @@ int main(int, char* argv[])
             glfwPollEvents();   // still rendering: check input and keep going
     }
 
+    glDeleteBuffers(1, &sceneUBO);
     glDeleteFramebuffers(2, accumFBO);
     glDeleteTextures(2, accumTex);
     glDeleteVertexArrays(1, &emptyVAO);
